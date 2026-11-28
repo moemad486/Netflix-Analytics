@@ -40,5 +40,5 @@ To prevent data distortion and cross-multiplication errors, the model separates 
 ## How to Open & Refresh
 
 1. Open `Netflix_Data_Model 1,2.pbix` in **Microsoft Power BI Desktop**.
-2. Go to **Transform Data > Data Source Settings** and point the source paths to your local files (`netflix_titles.xlsx`, `What_We_Watched_A_Netflix_Engagement_Report_2023Jan-Jun.csv`, and `netflix_large_user_data.xlsx`).
+2. Go to **Transform Data > Data Source Settings** and point the source paths to your local files ("Netflix_Star_Schema_Model").
 3. Click **Refresh** to update all visuals across the five report pages.
