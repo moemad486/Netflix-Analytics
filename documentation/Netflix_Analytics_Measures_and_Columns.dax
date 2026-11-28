@@ -1,0 +1,209 @@
+
+// =====================================================================================
+// Netflix Analytics - model fixes + missing measures, adapted to YOUR model (Netflix_Data_Model_1_2)
+// HOW TO RUN: Power BI Desktop > left bar 'DAX query view' > paste this whole script > 
+//   click 'Update model: Add new measure / column' on each block, or the green 'Update model with changes' at the top.
+// Run Section 1 first, then 2, then 3. Format strings and sort-by-column are set afterwards (see the guide).
+// Measures that already exist with the same name are replaced by the definitions in Section 2.
+// =====================================================================================
+DEFINE
+    // ---------- SECTION 1: calculated columns on CUSTOMERS ----------
+    // Numeric churn flag (1 = churned).
+    COLUMN CUSTOMERS[churned] = IF(CUSTOMERS[Churn Status (Yes/No)] = "Yes", 1, 0)
+    // Age band for slicers and charts.
+    COLUMN CUSTOMERS[age_band] = SWITCH(TRUE(),
+            CUSTOMERS[Age] <= 24, "18-24",
+            CUSTOMERS[Age] <= 34, "25-34",
+            CUSTOMERS[Age] <= 44, "35-44",
+            CUSTOMERS[Age] <= 54, "45-54",
+            "55+")
+    // Sort-by column for age_band.
+    COLUMN CUSTOMERS[age_band_sort] = SWITCH(CUSTOMERS[age_band], "18-24", 1, "25-34", 2, "35-44", 3, "45-54", 4, 5)
+    // Monthly income band (USD).
+    COLUMN CUSTOMERS[income_band] = SWITCH(TRUE(),
+            CUSTOMERS[Monthly Income ($)] < 2500, "<2.5k",
+            CUSTOMERS[Monthly Income ($)] < 5000, "2.5-5k",
+            CUSTOMERS[Monthly Income ($)] < 7500, "5-7.5k",
+            "7.5k+")
+    // Sort-by column for income_band.
+    COLUMN CUSTOMERS[income_band_sort] = SWITCH(CUSTOMERS[income_band], "<2.5k", 1, "2.5-5k", 2, "5-7.5k", 3, 4)
+    // Subscription length band (months).
+    COLUMN CUSTOMERS[tenure_band] = SWITCH(TRUE(),
+            CUSTOMERS[Subscription Length (Months)] <= 3, "1-3",
+            CUSTOMERS[Subscription Length (Months)] <= 6, "4-6",
+            CUSTOMERS[Subscription Length (Months)] <= 12, "7-12",
+            "13+")
+    // Sort-by column for tenure_band.
+    COLUMN CUSTOMERS[tenure_band_sort] = SWITCH(CUSTOMERS[tenure_band], "1-3", 1, "4-6", 2, "7-12", 3, 4)
+    // Daily watch-time band.
+    COLUMN CUSTOMERS[watch_band] = SWITCH(TRUE(),
+            CUSTOMERS[Daily Watch Time (Hours)] < 1.5, "<1.5h",
+            CUSTOMERS[Daily Watch Time (Hours)] < 3, "1.5-3h",
+            CUSTOMERS[Daily Watch Time (Hours)] < 4.5, "3-4.5h",
+            "4.5h+")
+    // Sort-by column for watch_band.
+    COLUMN CUSTOMERS[watch_band_sort] = SWITCH(CUSTOMERS[watch_band], "<1.5h", 1, "1.5-3h", 2, "3-4.5h", 3, 4)
+    // Satisfaction band.
+    COLUMN CUSTOMERS[satisfaction_band] = SWITCH(TRUE(),
+            CUSTOMERS[Customer Satisfaction Score (1-10)] <= 3, "Low (1-3)",
+            CUSTOMERS[Customer Satisfaction Score (1-10)] <= 6, "Mid (4-6)",
+            CUSTOMERS[Customer Satisfaction Score (1-10)] <= 8, "High (7-8)",
+            "Very high (9-10)")
+    // Sort-by column for satisfaction_band.
+    COLUMN CUSTOMERS[satisfaction_band_sort] = SWITCH(CUSTOMERS[satisfaction_band], "Low (1-3)", 1, "Mid (4-6)", 2, "High (7-8)", 3, 4)
+    // ---------- SECTION 2: UPDATE existing measures (they used 'Unknown'; your member is 'Not Documented') ----------
+    // M05 | Overview | Distinct countries, excluding the Unknown member.
+    MEASURE 'Measures (2)'[Countries (Known)] = CALCULATE(DISTINCTCOUNT(Fact_Content[country_key]), Dim_Country[country] <> "Not Documented")
+    // M12 | Overview | Country with the most titles (Unknown excluded). Text measure.
+    MEASURE 'Measures (2)'[Top Country] = VAR t = TOPN(1, FILTER(VALUES(Dim_Country[country]), Dim_Country[country] <> "Not Documented"), [Total Titles], DESC)
+        RETURN MAXX(t, Dim_Country[country])
+    // M13 | Overview | Top country as a share of titles with a known country.
+    MEASURE 'Measures (2)'[Top Country Share %] = VAR c = [Top Country]
+        RETURN DIVIDE(
+            CALCULATE([Total Titles], Dim_Country[country] = c),
+            CALCULATE([Total Titles], Dim_Country[country] <> "Not Documented")
+        )
+    // ---------- SECTION 3: NEW measures (54) ----------
+    // M34 | Data Quality | Titles with a documented director.
+    MEASURE 'Measures (2)'[Directors Documented] = CALCULATE([Total Titles], Fact_Content[director_status] = "documented")
+    // M35 | Data Quality | Titles whose director is unknown.
+    MEASURE 'Measures (2)'[Directors Not Documented] = CALCULATE([Total Titles], Fact_Content[director_status] = "not documented")
+    // M36 | Data Quality | Share of titles with a documented director.
+    MEASURE 'Measures (2)'[Director Documented %] = DIVIDE([Directors Documented], [Total Titles])
+    // M37 | Data Quality | Titles whose country was documented in the source (country_source = 'documented').
+    MEASURE 'Measures (2)'[Country Original] = CALCULATE([Total Titles], Fact_Content[country_source] = "documented")
+    // M38 | Data Quality | Titles whose country was filled by a documented rule. Returns 0 until a country_source value 'inferred' exists.
+    MEASURE 'Measures (2)'[Country Inferred] = CALCULATE([Total Titles], Fact_Content[country_source] = "inferred")
+    // M39 | Data Quality | Titles whose country was filled from a cited source. Returns 0 until a country_source value 'enriched' exists.
+    MEASURE 'Measures (2)'[Country Enriched] = CALCULATE([Total Titles], Fact_Content[country_source] = "enriched")
+    // M40 | Data Quality | Titles whose country is not documented (country_source = 'not documented'; member 'Not Documented' in Dim_Country).
+    MEASURE 'Measures (2)'[Country Unknown] = CALCULATE([Total Titles], Fact_Content[country_source] = "not documented")
+    // M41 | Data Quality | Country coverage before cleaning (only originally documented values).
+    MEASURE 'Measures (2)'[Country Known % (Before)] = DIVIDE([Country Original], [Total Titles])
+    // M42 | Data Quality | Country coverage after cleaning (Original + Inferred + Enriched).
+    MEASURE 'Measures (2)'[Country Known % (After)] = DIVIDE([Total Titles] - [Country Unknown], [Total Titles])
+    // M43 | Data Quality | Improvement in coverage, in percentage points.
+    MEASURE 'Measures (2)'[Country Coverage Gain (pp)] = [Country Known % (After)] - [Country Known % (Before)]
+    // M44 | Data Quality | Share of titles with unknown country.
+    MEASURE 'Measures (2)'[Country Unknown %] = DIVIDE([Country Unknown], [Total Titles])
+    // M45 | Data Quality | Titles with an unknown director or an unknown country (each title counted once).
+    MEASURE 'Measures (2)'[Titles Needing Enrichment] = CALCULATE(
+            [Total Titles],
+            FILTER(Fact_Content, Fact_Content[director_status] = "not documented" || Fact_Content[country_source] = "not documented")
+        )
+    // M46 | Data Quality | Share of titles with both director and country known.
+    MEASURE 'Measures (2)'[Fully Documented Titles %] = DIVIDE(
+            CALCULATE([Total Titles], Fact_Content[director_status] = "documented", Fact_Content[country_source] <> "not documented"),
+            [Total Titles]
+        )
+    // M47 | Data Quality | Share of each provenance class (use country_source on the axis).
+    MEASURE 'Measures (2)'[Provenance Share %] = DIVIDE([Total Titles], CALCULATE([Total Titles], ALLSELECTED(Fact_Content[country_source])))
+    // M48 | Data Quality | Share of titles with an unknown director (use Dim_Type or Dim_Genre on the axis).
+    MEASURE 'Measures (2)'[Director Not Documented %] = DIVIDE([Directors Not Documented], [Total Titles])
+    // M52 | Churn, Customer Profile | Number of customers in the current selection.
+    MEASURE 'Measures (2)'[Total Customers] = DISTINCTCOUNT(CUSTOMERS[customer_id])
+    // M53 | Churn | Customers who churned.
+    MEASURE 'Measures (2)'[Churned Customers] = CALCULATE([Total Customers], KEEPFILTERS(CUSTOMERS[Churn Status (Yes/No)] = "Yes"))
+    // M54 | Churn | Customers who stayed.
+    MEASURE 'Measures (2)'[Retained Customers] = [Total Customers] - [Churned Customers]
+    // M55 | Churn | Churned customers / total customers.
+    MEASURE 'Measures (2)'[Churn Rate] = DIVIDE([Churned Customers], [Total Customers])
+    // M56 | Churn | Complement of the churn rate.
+    MEASURE 'Measures (2)'[Retention Rate] = 1 - [Churn Rate]
+    // M57 | Churn | Churn across all customers, ignoring every filter (reference line).
+    MEASURE 'Measures (2)'[Overall Churn Rate] = CALCULATE([Churn Rate], REMOVEFILTERS(Customers))
+    // M58 | Churn | Segment churn minus overall churn, in percentage points.
+    MEASURE 'Measures (2)'[Churn vs Overall (pp)] = [Churn Rate] - [Overall Churn Rate]
+    // M59 | Churn | Standard error of the churn proportion.
+    MEASURE 'Measures (2)'[Churn Std Error] = SQRT(DIVIDE([Churn Rate] * (1 - [Churn Rate]), [Total Customers]))
+    // M60 | Churn | Lower bound of the 95% Wilson interval (better than the normal approximation for small groups).
+    MEASURE 'Measures (2)'[Churn CI Low (95%)] = VAR n = [Total Customers]
+        VAR p = [Churn Rate]
+        VAR z = 1.96
+        VAR centre = p + z ^ 2 / (2 * n)
+        VAR margin = z * SQRT(p * (1 - p) / n + z ^ 2 / (4 * n ^ 2))
+        VAR denom = 1 + z ^ 2 / n
+        RETURN IF(n = 0, BLANK(), DIVIDE(centre - margin, denom))
+    // M61 | Churn | Upper bound of the 95% Wilson interval.
+    MEASURE 'Measures (2)'[Churn CI High (95%)] = VAR n = [Total Customers]
+        VAR p = [Churn Rate]
+        VAR z = 1.96
+        VAR centre = p + z ^ 2 / (2 * n)
+        VAR margin = z * SQRT(p * (1 - p) / n + z ^ 2 / (4 * n ^ 2))
+        VAR denom = 1 + z ^ 2 / n
+        RETURN IF(n = 0, BLANK(), DIVIDE(centre + margin, denom))
+    // M62 | Churn | Indicative check of whether a segment differs from overall churn by more than sampling noise. Not a formal statistical test.
+    MEASURE 'Measures (2)'[Noise Flag] = IF(
+            [Total Customers] = 0, BLANK(),
+            IF(
+                [Total Customers] < 30, "Too few customers to judge",
+                IF(ABS([Churn vs Overall (pp)]) <= 1.96 * [Churn Std Error], "Within sampling noise", "Possible real difference")
+            )
+        )
+    // M63 | Churn | Lower bound of the overall churn interval.
+    MEASURE 'Measures (2)'[Overall Churn CI Low] = CALCULATE([Churn CI Low (95%)], REMOVEFILTERS(Customers))
+    // M64 | Churn | Upper bound of the overall churn interval.
+    MEASURE 'Measures (2)'[Overall Churn CI High] = CALCULATE([Churn CI High (95%)], REMOVEFILTERS(Customers))
+    // M65 | Churn | Dynamic headline for the Churn page.
+    MEASURE 'Measures (2)'[Churn Insight Text] = VAR n = CALCULATE([Total Customers], REMOVEFILTERS(Customers))
+        RETURN "Overall churn is " & FORMAT([Overall Churn Rate], "0.0%") & " (95% interval " & FORMAT([Overall Churn CI Low], "0.0%") & " to " & FORMAT([Overall Churn CI High], "0.0%") & ", n = " & FORMAT(n, "#,0") & "). A segment difference inside its uncertainty band is not evidence of a real pattern."
+    // M66 | Churn | Mean satisfaction of churned customers.
+    MEASURE 'Measures (2)'[Avg Satisfaction (Churned)] = CALCULATE([Avg Satisfaction], CUSTOMERS[Churn Status (Yes/No)] = "Yes")
+    // M67 | Churn | Mean satisfaction of retained customers.
+    MEASURE 'Measures (2)'[Avg Satisfaction (Retained)] = CALCULATE([Avg Satisfaction], CUSTOMERS[Churn Status (Yes/No)] = "No")
+    // M68 | Churn | Mean subscription length of churned customers (months).
+    MEASURE 'Measures (2)'[Avg Tenure (Churned)] = CALCULATE([Avg Tenure (Months)], CUSTOMERS[Churn Status (Yes/No)] = "Yes")
+    // M69 | Churn | Mean subscription length of retained customers (months).
+    MEASURE 'Measures (2)'[Avg Tenure (Retained)] = CALCULATE([Avg Tenure (Months)], CUSTOMERS[Churn Status (Yes/No)] = "No")
+    // M70 | Customer Profile | Average customer age.
+    MEASURE 'Measures (2)'[Avg Age] = AVERAGE(CUSTOMERS[Age])
+    // M71 | Customer Profile, Churn | Average subscription length.
+    MEASURE 'Measures (2)'[Avg Tenure (Months)] = AVERAGE(CUSTOMERS[Subscription Length (Months)])
+    // M72 | Customer Profile, Churn | Average satisfaction score (1-10).
+    MEASURE 'Measures (2)'[Avg Satisfaction] = AVERAGE(CUSTOMERS[Customer Satisfaction Score (1-10)])
+    // M73 | Customer Profile | Average daily watch time in hours.
+    MEASURE 'Measures (2)'[Avg Daily Watch (h)] = AVERAGE(CUSTOMERS[Daily Watch Time (Hours)])
+    // M74 | Customer Profile | Average engagement rate (1-10).
+    MEASURE 'Measures (2)'[Avg Engagement Score] = AVERAGE(CUSTOMERS[Engagement Rate (1-10)])
+    // M75 | Customer Profile | Average number of profiles per account.
+    MEASURE 'Measures (2)'[Avg Profiles] = AVERAGE(CUSTOMERS[Number of Profiles Created])
+    // M76 | Customer Profile | Average monthly income.
+    MEASURE 'Measures (2)'[Avg Monthly Income (USD)] = AVERAGE(CUSTOMERS[Monthly Income ($)])
+    // M77 | Customer Profile | Average support queries logged.
+    MEASURE 'Measures (2)'[Avg Support Queries] = AVERAGE(CUSTOMERS[Support Queries Logged])
+    // M78 | Customer Profile | Average promotional offers used.
+    MEASURE 'Measures (2)'[Avg Promos Used] = AVERAGE(CUSTOMERS[Promotional Offers Used])
+    // M79 | Customer Profile | Share of customers in each category on the axis (plan, device, region, band).
+    MEASURE 'Measures (2)'[Customer Share %] = DIVIDE([Total Customers], CALCULATE([Total Customers], ALLSELECTED(Customers)))
+    // M80 | Customer Profile | Share of customers on the Premium plan.
+    MEASURE 'Measures (2)'[Premium Share %] = DIVIDE(CALCULATE([Total Customers], KEEPFILTERS(CUSTOMERS[Subscription Plan] = "Premium")), [Total Customers])
+    // M81 | Customer Profile, Churn | Share of customers with on-time payments.
+    MEASURE 'Measures (2)'[On-Time Payment %] = DIVIDE(CALCULATE([Total Customers], KEEPFILTERS(CUSTOMERS[Payment History (On-Time/Delayed)] = "On-Time")), [Total Customers])
+    // M82 | Customer Profile | Share of customers with delayed payments.
+    MEASURE 'Measures (2)'[Delayed Payment %] = DIVIDE(CALCULATE([Total Customers], KEEPFILTERS(CUSTOMERS[Payment History (On-Time/Delayed)] = "Delayed")), [Total Customers])
+    // M83 | Customer Profile | Share of customers scoring 8 or higher.
+    MEASURE 'Measures (2)'[High Satisfaction %] = DIVIDE(CALCULATE([Total Customers], CUSTOMERS[Customer Satisfaction Score (1-10)] >= 8), [Total Customers])
+    // M84 | Customer Profile | Most common device. Text measure.
+    MEASURE 'Measures (2)'[Top Device] = VAR t = TOPN(1, VALUES(CUSTOMERS[Device Used Most Often]), [Total Customers], DESC)
+        RETURN MAXX(t, CUSTOMERS[Device Used Most Often])
+    // M85 | Customer Profile | Most common region. Text measure.
+    MEASURE 'Measures (2)'[Top Region] = VAR t = TOPN(1, VALUES(CUSTOMERS[Region]), [Total Customers], DESC)
+        RETURN MAXX(t, CUSTOMERS[Region])
+    // M86 | Customer Profile | Most common preferred genre. Text measure.
+    MEASURE 'Measures (2)'[Top Genre Preference] = VAR t = TOPN(1, VALUES(CUSTOMERS[Genre Preference]), [Total Customers], DESC)
+        RETURN MAXX(t, CUSTOMERS[Genre Preference])
+    // M88 | Data Quality | Legend caption for the Data Quality page.
+    MEASURE 'Measures (2)'[Note - Data Quality] = "Documented = in the source. Inferred = filled by a documented rule and flagged. Enriched = filled from a cited external source. Not documented = genuine gap."
+    // M89 | Churn, Customer Profile | Limitations caption for Churn and Customer Profile.
+    MEASURE 'Measures (2)'[Note - Customers] = "Customer data is separate from content data. Small groups give unstable percentages; differences inside the uncertainty band are not evidence of a real pattern."
+    // M90 | Overview, Explorer | Share of titles rated PG / TV-PG. Needed so Kids + Teens + Adults + Family + Unrated = 100%.
+    MEASURE 'Measures (2)'[Family / PG Share %] = DIVIDE(CALCULATE([Total Titles], KEEPFILTERS(Dim_Rating[audience] = "Family / Parental Guidance")), [Total Titles])
+    // M91 | Overview, Explorer | Share of titles with an Unrated audience (NR / UR).
+    MEASURE 'Measures (2)'[Unrated Share %] = DIVIDE(CALCULATE([Total Titles], KEEPFILTERS(Dim_Rating[audience] = "Unrated")), [Total Titles])
+ 
+EVALUATE ROW("measures_in_script", 57)
+ 
+// OPTIONAL (needs a Cleaning_Log table: step, category [Fixed / Inferred / Gap], rows_affected) - add these after you import it:
+// MEASURE 'Measures (2)'[Values Fixed (Log)] = CALCULATE(SUM(Cleaning_Log[rows_affected]), Cleaning_Log[category] = "Fixed")
+// MEASURE 'Measures (2)'[Values Inferred (Log)] = CALCULATE(SUM(Cleaning_Log[rows_affected]), Cleaning_Log[category] = "Inferred")
+// MEASURE 'Measures (2)'[Gaps Left (Log)] = CALCULATE(SUM(Cleaning_Log[rows_affected]), Cleaning_Log[category] = "Gap")
